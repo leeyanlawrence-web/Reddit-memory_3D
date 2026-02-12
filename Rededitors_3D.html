@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reddit Memory Pro</title>
+
+<style>
+:root{
+--reddit-orange:#ff4500;
+--reddit-dark:#0f1a1f;
+--reddit-card:#1a282d;
+--reddit-green:#46d160;
+--text-main:#ffffff;
+--text-mute:#7c8c94;
+}
+
+*{margin:0;padding:0;box-sizing:border-box;font-family:sans-serif;}
+
+body{
+background:var(--reddit-dark);
+color:var(--text-main);
+display:flex;
+justify-content:center;
+padding:20px;
+min-height:100vh;
+}
+
+.game-container{
+max-width:480px;
+width:100%;
+background:var(--reddit-card);
+border-radius:20px;
+padding:20px;
+border:1px solid #37444b;
+}
+
+.header{
+display:flex;
+gap:12px;
+align-items:center;
+margin-bottom:15px;
+}
+
+.snoo-logo{
+width:40px;height:40px;
+background:var(--reddit-orange);
+border-radius:50%;
+display:grid;
+place-items:center;
+font-weight:bold;
+}
+
+.stats-bar{
+display:flex;
+justify-content:space-between;
+background:rgba(0,0,0,0.3);
+padding:10px 14px;
+border-radius:10px;
+margin-bottom:15px;
+font-size:0.85rem;
+}
+
+.grid{
+display:grid;
+gap:10px;
+perspective:1000px;
+}
+
+.card{
+aspect-ratio:1;
+position:relative;
+transform-style:preserve-3d;
+transition:transform .5s;
+cursor:pointer;
+}
+
+.card.flipped{transform:rotateY(180deg);}
+
+.card-face{
+position:absolute;
+width:100%;
+height:100%;
+backface-visibility:hidden;
+border-radius:8px;
+display:flex;
+align-items:center;
+justify-content:center;
+font-size:1.8rem;
+}
+
+.card-back{
+background:#2c3a41;
+color:var(--reddit-orange);
+}
+
+.card-front{
+background:var(--reddit-orange);
+color:white;
+transform:rotateY(180deg);
+}
+
+.card.matched .card-front{
+background:var(--reddit-green);
+animation:pulse .4s;
+}
+
+@keyframes pulse{
+0%{transform:rotateY(180deg) scale(1);}
+50%{transform:rotateY(180deg) scale(1.08);}
+100%{transform:rotateY(180deg) scale(1);}
+}
+
+.btn{
+width:100%;
+padding:14px;
+margin-top:15px;
+border:none;
+border-radius:30px;
+font-weight:bold;
+background:var(--reddit-orange);
+color:white;
+cursor:pointer;
+}
+
+.win-banner{
+text-align:center;
+margin-top:12px;
+color:#ffd635;
+font-weight:bold;
+display:none;
+}
+</style>
+</head>
+
+<body>
+
+<div class="game-container">
+<div class="header">
+<div class="snoo-logo">R</div>
+<div>
+<h3>Reddit Memory Pro</h3>
+<p style="font-size:12px;color:var(--text-mute)">Adaptive Cognitive Game</p>
+</div>
+</div>
+
+<div class="stats-bar">
+<span>Moves: <b id="moves">0</b></span>
+<span>Level: <b id="level">1</b></span>
+<span>Matches: <b id="matches">0</b></span>
+</div>
+
+<div id="grid" class="grid"></div>
+
+<div id="win" class="win-banner">🏆 Level Complete! Difficulty Increased</div>
+
+<button class="btn" onclick="Game.init()">New Game</button>
+
+<p style="text-align:center;margin-top:10px;font-size:11px;color:var(--text-mute)">
+Built on Android · Reddit Hackathon Edition
+</p>
+</div>
+
+<script>
+/* ---------------- DIFFICULTY ENGINE ---------------- */
+
+const DifficultyEngine={
+level:1,
+maxLevel:5,
+
+levels:{
+1:{cols:2,pairs:2},
+2:{cols:3,pairs:6},
+3:{cols:4,pairs:8},
+4:{cols:4,pairs:10},
+5:{cols:5,pairs:15}
+},
+
+winStreak:0,
+failStreak:0,
+
+win(){
+this.winStreak++;
+this.failStreak=0;
+if(this.winStreak>=2 && this.level<this.maxLevel){
+this.level++;
+this.winStreak=0;
+}
+},
+
+fail(){
+this.failStreak++;
+this.winStreak=0;
+if(this.failStreak>=2 && this.level>1){
+this.level--;
+this.failStreak=0;
+}
+},
+
+config(){
+return this.levels[this.level];
+}
+};
+
+/* ---------------- GAME ENGINE ---------------- */
+
+const Game={
+icons:['🐱','🐶','🐸','🦊','🎮','📱','💬','⬆️','🔥','⚡','🧠','🏆','🎯','🎵','🌍','🚀'],
+cards:[],
+flipped:[],
+matched:0,
+moves:0,
+locked:false,
+startTime:0,
+
+init(){
+const cfg=DifficultyEngine.config();
+const icons=[...this.icons].sort(()=>Math.random()-0.5).slice(0,cfg.pairs);
+this.cards=[...icons,...icons].sort(()=>Math.random()-0.5);
+
+this.flipped=[];
+this.matched=0;
+this.moves=0;
+this.locked=false;
+this.startTime=Date.now();
+
+document.getElementById("win").style.display="none";
+document.getElementById("level").textContent=DifficultyEngine.level;
+this.render(cfg.cols);
+this.updateStats();
+},
+
+render(cols){
+const grid=document.getElementById("grid");
+grid.style.gridTemplateColumns=`repeat(${cols},1fr)`;
+grid.innerHTML="";
+
+this.cards.forEach((icon,i)=>{
+const c=document.createElement("div");
+c.className="card";
+c.innerHTML=`
+<div class="card-face card-back">?</div>
+<div class="card-face card-front">${icon}</div>`;
+c.onclick=()=>this.flip(i,c);
+grid.appendChild(c);
+});
+},
+
+flip(i,el){
+if(this.locked || el.classList.contains("flipped") || el.classList.contains("matched")) return;
+
+el.classList.add("flipped");
+this.flipped.push({i,el});
+
+if(this.flipped.length===2){
+this.moves++;
+this.updateStats();
+this.check();
+}
+},
+
+check(){
+this.locked=true;
+const[a,b]=this.flipped;
+
+if(this.cards[a.i]===this.cards[b.i]){
+setTimeout(()=>{
+a.el.classList.add("matched");
+b.el.classList.add("matched");
+this.matched++;
+this.flipped=[];
+this.locked=false;
+this.updateStats();
+if(this.matched===this.cards.length/2) this.win();
+},350);
+}else{
+setTimeout(()=>{
+a.el.classList.remove("flipped");
+b.el.classList.remove("flipped");
+this.flipped=[];
+this.locked=false;
+},900);
+}
+},
+
+win(){
+const time=(Date.now()-this.startTime)/1000;
+
+if(this.moves<=this.cards.length){
+DifficultyEngine.win();
+}else{
+DifficultyEngine.fail();
+}
+
+document.getElementById("win").style.display="block";
+setTimeout(()=>this.init(),1400);
+},
+
+updateStats(){
+document.getElementById("moves").textContent=this.moves;
+document.getElementById("matches").textContent=this.matched+"/"+(this.cards.length/2);
+}
+};
+
+Game.init();
+</script>
+
+</body>
+</html>
